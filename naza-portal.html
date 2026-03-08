@@ -1,0 +1,237 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <title>NAZA MINA | Central de Operações</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-database-compat.js"></script>
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+    <style>
+        body { background: #0f172a; color: #e2e8f0; font-family: 'Inter', sans-serif; }
+        .glass-panel { background: rgba(17, 24, 39, 0.8); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,0.08); }
+        .metric-card { background: linear-gradient(145deg, rgba(17,24,39,0.9), rgba(31,41,55,0.6)); border-radius: 16px; padding: 24px; border-top: 4px solid; position: relative; }
+        .gauge-container { position: relative; width: 140px; height: 140px; margin: 0 auto; }
+        .gauge-bg { fill: none; stroke: #1f2937; stroke-width: 12; }
+        .gauge-fill { fill: none; stroke-width: 12; stroke-linecap: round; transform: rotate(-90deg); transform-origin: 50% 50%; transition: stroke-dashoffset 1s ease; }
+        .gauge-value { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -40%); text-align: center; }
+        .kpi-value { font-size: 32px; font-weight: 700; background: linear-gradient(135deg, #f59e0b, #fbbf24); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+        .live-badge { position: absolute; top: 12px; right: 12px; background: rgba(16,185,129,0.2); color: #10b981; padding: 4px 12px; border-radius: 20px; font-size: 11px; font-weight: 600; display: flex; align-items: center; gap: 6px; }
+        .live-dot { width: 6px; height: 6px; background: #10b981; border-radius: 50%; animation: pulse 2s infinite; }
+        @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
+    </style>
+</head>
+<body class="h-screen flex overflow-hidden">
+
+    <!-- Sidebar -->
+    <aside class="w-80 glass-panel border-r border-slate-800 flex flex-col">
+        <div class="p-6 border-b border-slate-800">
+            <div class="flex items-center gap-3">
+                <div class="w-12 h-12 rounded-xl bg-amber-500/20 flex items-center justify-center">
+                    <i class="ph ph-hard-hat text-2xl text-amber-500"></i>
+                </div>
+                <div>
+                    <h1 class="text-xl font-bold text-amber-500">NAZA MINA</h1>
+                    <p class="text-xs text-slate-400">Central de Operações</p>
+                </div>
+            </div>
+        </div>
+        
+        <div class="p-4 flex-1 overflow-y-auto">
+            <div class="text-xs text-slate-500 uppercase tracking-wider mb-3">Sistemas</div>
+            <div id="lista-sistemas" class="space-y-2"></div>
+        </div>
+        
+        <div class="p-4 border-t border-slate-800">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-full bg-slate-800 flex items-center justify-center">
+                    <i class="ph ph-user text-amber-500"></i>
+                </div>
+                <div>
+                    <p class="text-sm text-white">Operador</p>
+                    <p class="text-xs text-emerald-400 flex items-center gap-1">
+                        <span class="w-2 h-2 rounded-full bg-emerald-500"></span>
+                        Online
+                    </p>
+                </div>
+            </div>
+        </div>
+    </aside>
+
+    <!-- Main -->
+    <main class="flex-1 flex flex-col bg-slate-950">
+        <header class="h-16 glass-panel border-b border-slate-800 flex items-center justify-between px-6">
+            <div>
+                <h2 class="text-xl font-bold text-white">Dashboard Executivo</h2>
+                <p class="text-sm text-slate-400">Dados em tempo real</p>
+            </div>
+            <div class="text-right">
+                <div class="text-xs text-slate-400">Última sincronização</div>
+                <div class="text-sm text-amber-500 font-mono" id="ultima-sync">--:--:--</div>
+            </div>
+        </header>
+
+        <div class="flex-1 p-6 overflow-y-auto">
+            <div class="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-4 gap-6" id="grid-dashboards"></div>
+            
+            <!-- Análise -->
+            <div class="mt-6 glass-panel rounded-2xl p-6 border border-amber-500/20">
+                <h3 class="text-lg font-bold text-white mb-4">Análise Operacional</h3>
+                <div class="grid grid-cols-3 gap-4 mb-4">
+                    <div class="p-4 bg-slate-800/50 rounded-xl text-center">
+                        <div class="text-3xl font-bold text-emerald-400" id="media-geral">--%</div>
+                        <div class="text-sm text-slate-400">Performance Média</div>
+                    </div>
+                    <div class="p-4 bg-slate-800/50 rounded-xl text-center">
+                        <div class="text-3xl font-bold text-blue-400" id="sistemas-online">--/8</div>
+                        <div class="text-sm text-slate-400">Sistemas Online</div>
+                    </div>
+                    <div class="p-4 bg-slate-800/50 rounded-xl text-center">
+                        <div class="text-3xl font-bold text-amber-400" id="alertas-qtd">--</div>
+                        <div class="text-sm text-slate-400">Alertas</div>
+                    </div>
+                </div>
+                <div id="alertas-detalhados"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        // Firebase
+        const firebaseConfig = {
+            apiKey: "AIzaSyDneReMjO78JqJ-LvmSTiQqUMkxT97H6JE",
+            authDomain: "naza-auditoria-hub.firebaseapp.com",
+            projectId: "naza-auditoria-hub",
+            storageBucket: "naza-auditoria-hub.firebasestorage.app",
+            messagingSenderId: "1014107842497",
+            appId: "1:1014107842497:web:3338a5438f018df972f140",
+            databaseURL: "https://naza-auditoria-hub-default-rtdb.firebaseio.com"
+        };
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.database();
+
+        const SISTEMAS = {
+            controle: { nome: 'Sala de Controle', cor: 'blue', icone: 'ph-control', campos: ['Sincronização', 'Registros'] },
+            auditoria: { nome: 'Auditoria', cor: 'purple', icone: 'ph-shield-check', campos: ['Integridade', 'Alertas'] },
+            producao: { nome: 'Produção', cor: 'emerald', icone: 'ph-chart-line-up', campos: ['Produção', 'Eficiência'] },
+            limpeza: { nome: 'Limpeza', cor: 'cyan', icone: 'ph-broom', campos: ['Concluído', 'Áreas'] },
+            senf: { nome: 'Fiscal', cor: 'amber', icone: 'ph-receipt', campos: ['Sincronizado', 'Notas'] },
+            rqa: { nome: 'Qualidade', cor: 'pink', icone: 'ph-clipboard-text', campos: ['Conformidade', 'Checklists'] },
+            correia: { nome: 'Correias', cor: 'indigo', icone: 'ph-qr-code', campos: ['Operacional', 'Manutenção'] },
+            infra: { nome: 'Infraestrutura', cor: 'teal', icone: 'ph-wrench', campos: ['Execução', 'Frota'] }
+        };
+
+        let dadosRecebidos = {};
+
+        function criarCards() {
+            const grid = document.getElementById('grid-dashboards');
+            const lista = document.getElementById('lista-sistemas');
+            
+            Object.keys(SISTEMAS).forEach(id => {
+                const sys = SISTEMAS[id];
+                
+                grid.innerHTML += `
+                    <div class="metric-card border-${sys.cor}-500" id="card-${id}">
+                        <div class="live-badge" id="badge-${id}">
+                            <span class="live-dot"></span>
+                            <span id="status-text-${id}">Aguardando...</span>
+                        </div>
+                        <div class="flex items-center gap-3 mb-4">
+                            <div class="w-12 h-12 rounded-xl bg-${sys.cor}-500/20 flex items-center justify-center">
+                                <i class="ph ${sys.icone} text-2xl text-${sys.cor}-400"></i>
+                            </div>
+                            <div>
+                                <h3 class="text-white font-bold text-lg">${sys.nome}</h3>
+                            </div>
+                        </div>
+                        <div class="gauge-container">
+                            <svg viewBox="0 0 200 200" class="w-full h-full transform -rotate-90">
+                                <circle cx="100" cy="100" r="85" class="gauge-bg" stroke-dasharray="534" stroke-dashoffset="133.5"/>
+                                <circle cx="100" cy="100" r="85" class="gauge-fill stroke-${sys.cor}-500" stroke-dasharray="534" stroke-dashoffset="534" id="gauge-${id}"/>
+                            </svg>
+                            <div class="gauge-value">
+                                <div class="kpi-value" id="valor-${id}">--%</div>
+                                <div class="text-xs text-slate-400" id="campo-${id}">${sys.campos[0]}</div>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-2 gap-3 mt-4">
+                            <div class="bg-slate-800/50 rounded-lg p-3 text-center">
+                                <div class="text-lg font-bold text-${sys.cor}-400" id="sec-${id}">--</div>
+                                <div class="text-xs text-slate-400">${sys.campos[1]}</div>
+                            </div>
+                            <div class="bg-slate-800/50 rounded-lg p-3 text-center">
+                                <div class="text-lg font-bold text-emerald-400" id="tendencia-${id}">→</div>
+                                <div class="text-xs text-slate-400">Tendência</div>
+                            </div>
+                        </div>
+                    </div>
+                `;
+                
+                lista.innerHTML += `
+                    <div class="flex items-center justify-between p-3 rounded-lg bg-slate-800/30">
+                        <div class="flex items-center gap-3">
+                            <i class="ph ${sys.icone} text-${sys.cor}-400"></i>
+                            <span class="text-sm text-slate-300">${sys.nome}</span>
+                        </div>
+                        <span class="text-slate-500" id="nav-status-${id}">●</span>
+                    </div>
+                `;
+            });
+        }
+
+        function iniciarEscuta() {
+            Object.keys(SISTEMAS).forEach(id => {
+                db.ref('sistemas/' + id).on('value', (snapshot) => {
+                    const dados = snapshot.val();
+                    if (dados) {
+                        dadosRecebidos[id] = dados;
+                        atualizarCard(id, dados);
+                        analisarGeral();
+                    }
+                });
+            });
+        }
+
+        function atualizarCard(id, dados) {
+            const sys = SISTEMAS[id];
+            const valor = parseFloat(dados.valores?.[0]) || 0;
+            const secundario = dados.valores?.[1] || '--';
+            
+            const gauge = document.getElementById(`gauge-${id}`);
+            const circumference = 534;
+            const offset = circumference - (valor / 100) * (circumference * 0.75);
+            gauge.style.strokeDashoffset = offset;
+            
+            document.getElementById(`valor-${id}`).textContent = valor + '%';
+            document.getElementById(`sec-${id}`).textContent = secundario;
+            document.getElementById(`status-text-${id}`).textContent = 'ONLINE';
+            document.getElementById(`nav-status-${id}`).className = 'text-emerald-500';
+        }
+
+        function analisarGeral() {
+            const valores = Object.values(dadosRecebidos).map(d => parseFloat(d.valores?.[0]) || 0);
+            const media = valores.reduce((a,b) => a+b, 0) / valores.length || 0;
+            const online = Object.keys(dadosRecebidos).length;
+            
+            document.getElementById('media-geral').textContent = media.toFixed(1) + '%';
+            document.getElementById('sistemas-online').textContent = online + '/8';
+            document.getElementById('ultima-sync').textContent = new Date().toLocaleTimeString('pt-BR');
+            
+            const alertas = [];
+            Object.entries(dadosRecebidos).forEach(([id, d]) => {
+                const v = parseFloat(d.valores?.[0]) || 0;
+                if (v < 75) alertas.push(`${SISTEMAS[id].nome}: ${v}%`);
+            });
+            
+            document.getElementById('alertas-qtd').textContent = alertas.length;
+            document.getElementById('alertas-detalhados').innerHTML = alertas.length ? 
+                alertas.map(a => `<div class="p-2 bg-red-500/10 border border-red-500/30 rounded text-red-400 text-sm">⚠️ ${a}</div>`).join('') :
+                '<div class="p-2 bg-emerald-500/10 border border-emerald-500/30 rounded text-emerald-400 text-sm">✓ Todos os sistemas normais</div>';
+        }
+
+        criarCards();
+        iniciarEscuta();
+    </script>
+</body>
+</html>
